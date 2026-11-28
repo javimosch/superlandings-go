@@ -904,7 +904,10 @@ func isAssetExt(path string) bool {
 	switch ext {
 	case ".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".svg",
 		".webp", ".ico", ".woff", ".woff2", ".ttf", ".eot",
-		".pdf", ".mp4", ".webm", ".json", ".xml":
+		".pdf", ".mp4", ".webm", ".json", ".xml",
+		// binary downloads: a site version file goes through the template
+		// engine, which would alter them
+		".wasm", ".bin", ".cpio", ".dtb", ".gz", ".xz", ".bz2", ".txt":
 		return true
 	}
 	return false
@@ -914,7 +917,8 @@ func isAssetExt(path string) bool {
 // Returns true if the asset was found and served.
 func (s *Server) tryServeAsset(w http.ResponseWriter, r *http.Request, siteSlug, filePath string) bool {
 	assetPath := filepath.Join(s.cfg.SitesDir, siteSlug, "assets", filePath)
-	if _, err := os.Stat(assetPath); os.IsNotExist(err) {
+	info, err := os.Stat(assetPath)
+	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
 
@@ -924,13 +928,15 @@ func (s *Server) tryServeAsset(w http.ResponseWriter, r *http.Request, siteSlug,
 		ctype = "application/octet-stream"
 	}
 
-	data, err := os.ReadFile(assetPath)
+	f, err := os.Open(assetPath)
 	if err != nil {
 		return false
 	}
+	defer f.Close()
 
+	// streamed, with Range and If-Modified-Since: assets can be large
 	w.Header().Set("Content-Type", ctype)
-	w.Write(data)
+	http.ServeContent(w, r, "", info.ModTime(), f)
 	return true
 }
 
